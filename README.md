@@ -227,6 +227,27 @@ service-agent-dashboard/
 - **Frontend**: Vanilla JavaScript (no frameworks)
 - **Base Image**: Alpine Linux 3.x (minimal footprint)
 
+## FAQ
+
+### Does this work with Podman, runc, CRI-O, etc.?
+
+The dashboard talks to a container engine only through the **Docker Engine API**, via the `docker` Python library (see `requirements.txt`) and the client created in `get_docker_client()` in `app.py`. It connects to the socket named by the `DOCKER_HOST` environment variable, defaulting to `unix:///var/run/docker.sock`, and `docker-compose.yml` mounts the host's socket at that path. Whether a runtime works therefore depends entirely on whether it exposes a Docker-compatible API socket:
+
+* **Docker** — yes, this is the documented configuration.
+* **Podman** — Podman can expose a Docker-compatible API (`podman system service`, typically at `/run/podman/podman.sock`). Mount that socket into the container (at any path) and set `DOCKER_HOST` to it, e.g. `-v /run/podman/podman.sock:/run/podman/podman.sock:ro -e DOCKER_HOST=unix:///run/podman/podman.sock`; mounting it over `/var/run/docker.sock` in the container works too. Some Docker-specific stats fields may be absent or zero through Podman's compatibility API — the per-container stats code already tolerates missing/zero values. (Not tested against Podman for this change; the `DOCKER_HOST` handling previously overwrote any caller-provided value, which this change fixes.)
+* **runc** — no, not directly. runc is the low-level OCI runtime that Docker/Podman/CRI-O drive underneath; it exposes no API socket of its own for `docker-py` to talk to.
+* **CRI-O** — no, not as-is. CRI-O exposes the CRI (gRPC) API, not the Docker API, so a CRI client (or an exporter such as cAdvisor) would be needed instead of the `docker` library.
+* **Other runtimes** — the same rule applies: works only if the runtime provides a Docker-compatible API socket that can be mounted into the dashboard container.
+
+### Can it be deployed with Open Horizon and aggregated into a single dashboard up north?
+
+Not as shipped today — two separate gaps:
+
+1. **No Open Horizon service definition exists in this repo.** The Makefile's `publish-*`/`agent-run` targets reference `service.json`, `service.policy.json`, `deployment.policy.json`, `node.policy.json` and `pattern.json`, but none of those files are present, so `make publish` cannot currently work. Deploying via Open Horizon would require adding those definitions, including a deployment `binds` entry that mounts the node's engine socket into the container (e.g. `/var/run/docker.sock:/var/run/docker.sock:ro`).
+2. **No north-side aggregation exists.** Each instance is strictly local: it reads its own node's socket and its web UI polls its own relative `/api/system` and `/api/containers` endpoints (see `templates/index.html`). There is no configuration in `app.py` for an upstream/north endpoint, and "Multi-host support" is still listed under *Future Enhancements* below.
+
+What is already usable for aggregation: `/api/containers` and `/api/system` are plain JSON GET endpoints, so once the dashboard is deployed per-node (via Open Horizon or otherwise) a north-side aggregator could poll each node's dashboard and merge the results into a single view. That aggregator component does not exist in this repo yet.
+
 ## License
 
 This project is provided as-is for monitoring Docker containers on edge devices.

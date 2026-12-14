@@ -14,8 +14,9 @@ logging.basicConfig(level=logging.INFO)
 def get_docker_client():
     """Get Docker client with error handling"""
     try:
-        # Set DOCKER_HOST to use unix socket explicitly
-        os.environ['DOCKER_HOST'] = 'unix:///var/run/docker.sock'
+        # Default to the Docker unix socket, but honor a caller-provided
+        # DOCKER_HOST (e.g. a Podman-compatible socket) if one is set
+        os.environ.setdefault('DOCKER_HOST', 'unix:///var/run/docker.sock')
         
         # Use from_env() which will pick up DOCKER_HOST
         return docker.from_env()
